@@ -44,7 +44,7 @@ for prog in run-pi.sh run-claude.sh run-goose.sh; do
   out=$(run docker "$prog" -w "$P")
   ck "docker: run --rm -it"    "docker run --rm -it"    "$out"
   nk "docker: no root flag"    "--user 0:0"             "$out"
-  nk "docker: no --init"       "--init"                 "$out"
+  ck "docker: --init"          "--init"                 "$out"
   nk "docker: no VM sizing"    "-c 4 -m 8g"             "$out"
 
   out=$(run container "$prog" -w "$P" -n box)

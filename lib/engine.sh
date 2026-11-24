@@ -38,14 +38,16 @@ engine_user_flag() {
   return 0
 }
 
-# Extra `run` options for the chosen engine. Each Apple container is its own VM:
-# the stock cpu/memory allocation sits well below what a Rust build wants, and
-# --init supplies the reaper and signal forwarder that the agent's children
-# (LSPs, npm, plugins) otherwise go without. Sets $ENGINE_RUN_OPTS.
+# Extra `run` options for the chosen engine. --init (every engine) makes a
+# reaper PID 1: named containers otherwise run `sleep` as PID 1, which never
+# reaps, so orphans of each exec'd agent (LSPs, npm, MCP servers) pile up as
+# zombies until the PID limit blocks new processes. Each Apple container is
+# also its own VM whose stock cpu/memory sits below what a Rust build wants.
+# Sets $ENGINE_RUN_OPTS.
 engine_run_opts() {
-  ENGINE_RUN_OPTS=()
+  ENGINE_RUN_OPTS=(--init)
   if [ "$ENGINE" = "container" ]; then
-    ENGINE_RUN_OPTS=(--init -c "${AGENT_CPUS:-4}" -m "${AGENT_MEMORY:-8g}")
+    ENGINE_RUN_OPTS+=(-c "${AGENT_CPUS:-4}" -m "${AGENT_MEMORY:-8g}")
   fi
   return 0
 }

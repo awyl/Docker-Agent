@@ -236,7 +236,8 @@ By default each run uses a throwaway container (`--rm`, gone on exit). With
 
 - **First call** with a name creates an idle container (it runs `sleep
   infinity` in the background) with the mounts from `-c`/`-w`, then execs
-  `claude` into it.
+  `claude` into it. It runs with `--init`, so processes each session leaves
+  behind are reaped instead of piling up as zombies.
 - **Later calls** with the same name re-enter that same container — no second
   container is created.
 - Because mounts are fixed when the container is created, `-c`/`-w` only take
@@ -307,9 +308,7 @@ Three things differ under `container`, all handled in `lib/engine.sh`:
   user on write. This is the same path rootless Docker already took.
 - **Each container is its own VM.** The stock cpu/memory allocation sits below
   what a Rust build wants, so runs get `-c 4 -m 8g` — override with
-  `AGENT_CPUS` / `AGENT_MEMORY`. `--init` is passed too, to supply the reaper
-  and signal forwarder the agent's child processes (LSPs, npm, plugins)
-  otherwise go without.
+  `AGENT_CPUS` / `AGENT_MEMORY`.
 - **`container list` has no `--filter`**, so named containers are looked up by
   grepping its id list.
 
