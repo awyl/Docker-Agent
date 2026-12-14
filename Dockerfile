@@ -62,6 +62,10 @@ RUN set -eux; \
     # project rustflags merge with it; scoped per-triple so wasm32 is untouched.
     printf '[target.%s]\nrustflags = ["-C", "link-arg=-fuse-ld=mold"]\n' \
         x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu > "$CARGO_HOME/config.toml"; \
+    # Smaller debug builds: line tables only for workspace crates (backtraces
+    # keep file:line), no debuginfo for deps. A project's Cargo.toml overrides.
+    printf '[profile.dev]\ndebug = "line-tables-only"\n[profile.dev.package."*"]\ndebug = false\n' \
+        >> "$CARGO_HOME/config.toml"; \
     chmod -R a+rwX "$CARGO_HOME" "$RUSTUP_HOME"; \
     \
     # ---- shrink: drop caches, docs, apt lists ----
@@ -84,6 +88,7 @@ RUN set -eux; \
 # sccache version for cargo-binstall. Bare semver (no leading "v"): binstall's
 # version spec is `sccache@X.Y.Z`. Override with --build-arg SCCACHE_VERSION=X.Y.Z.
 ARG SCCACHE_VERSION=0.17.0
+ARG CARGO_SWEEP_VERSION=0.8.0
 ARG RTK_TAG=v1.2.0
 ARG TARGETARCH
 RUN set -eux; \
@@ -117,7 +122,7 @@ RUN set -eux; \
     curl -fsSL --proto '=https' --tlsv1.2 \
         https://raw.githubusercontent.com/cargo-bins/cargo-binstall/main/install-from-binstall-release.sh \
         | bash; \
-    cargo binstall --no-confirm "sccache@${SCCACHE_VERSION}"; \
+    cargo binstall --no-confirm "sccache@${SCCACHE_VERSION}" "cargo-sweep@${CARGO_SWEEP_VERSION}"; \
     ln -sf "$CARGO_HOME/bin/sccache" /usr/local/bin/sccache; \
     sccache --version; \
     chmod -R a+rwX "$CARGO_HOME"; \
@@ -129,9 +134,19 @@ RUN set -eux; \
 ENV RUSTC_WRAPPER=sccache \
     SCCACHE_DIR=/home/dev/.cache/sccache
 
+# agent-entry: every agent image's ENTRYPOINT wraps the agent with this. It
+# runs cargo-sweep in the background (at start, then daily) to delete build
+# artifacts under /work untouched for 14 days, then execs the agent.
+RUN set -eux; \
+    printf '%s\n' '#!/bin/sh' \
+        '(while :; do nice -n 19 cargo sweep --recursive --time 14 /work >/dev/null 2>&1; sleep 86400; done) &' \
+        'exec "$@"' > /usr/local/bin/agent-entry; \
+    chmod 0755 /usr/local/bin/agent-entry
+
 # Sanity: fail the build if any tool is missing.
 RUN set -eux; \
     rustc --version; cargo --version; clippy-driver --version; rust-analyzer --version; sccache --version; mold --version; \
+    cargo sweep --version; \
     rustup target list --installed | grep -qx wasm32-unknown-unknown; \
     node --version; npm --version; bun --version; \
     python3 --version; uv --version; rtk --version; \

@@ -42,4 +42,4 @@ ENV HOME=/home/dev
 WORKDIR /work
 
 # goose is the entrypoint; `docker run ... session` to start an interactive run.
-ENTRYPOINT ["goose"]
+ENTRYPOINT ["agent-entry", "goose"]

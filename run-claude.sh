@@ -398,8 +398,8 @@ if [ -n "$NAME" ]; then
       ${AGENT_MOUNTS[@]+"${AGENT_MOUNTS[@]}"} \
       ${GIT_ENV[@]+"${GIT_ENV[@]}"} \
       -w /work \
-      --entrypoint sleep \
-      "$IMAGE" infinity >/dev/null
+      --entrypoint agent-entry \
+      "$IMAGE" sleep infinity >/dev/null
   fi
   exec "$ENGINE" exec -it $USER_FLAG -w /work "$NAME" "$AGENT_CMD" "$@"
 fi

@@ -40,4 +40,4 @@ RUN yuck --help >/dev/null
 ENV XDG_CONFIG_HOME=/home/dev/.yuck-home/config \
     XDG_DATA_HOME=/home/dev/.yuck-home/data
 
-ENTRYPOINT ["yuck"]
+ENTRYPOINT ["agent-entry", "yuck"]

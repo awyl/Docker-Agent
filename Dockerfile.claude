@@ -45,4 +45,4 @@ WORKDIR /work
 
 # claude is the entrypoint; extra args from `docker run` are appended.
 # e.g.  docker run ... agentic-claude --version
-ENTRYPOINT ["claude"]
+ENTRYPOINT ["agent-entry", "claude"]

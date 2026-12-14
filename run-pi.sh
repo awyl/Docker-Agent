@@ -289,8 +289,8 @@ if [ -n "$NAME" ]; then
       -v "$CARGO_HOST/git":/home/dev/.cargo/git \
       -v "$CARGO_HOST/registry":/home/dev/.cargo/registry \
       ${GIT_ENV[@]+"${GIT_ENV[@]}"} \
-      -w /work --entrypoint sleep \
-      "$IMAGE" infinity >/dev/null
+      -w /work --entrypoint agent-entry \
+      "$IMAGE" sleep infinity >/dev/null
   fi
   exec "$ENGINE" exec -it $USER_FLAG -e "XDG_DATA_HOME=$XDG_DATA_DST" -e "XDG_CONFIG_HOME=$XDG_CONFIG_DST" -w /work "$NAME" "$AGENT_CMD" "$@"
 fi

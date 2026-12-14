@@ -55,4 +55,4 @@ ENV XDG_CONFIG_HOME=/home/dev/.pi/config
 WORKDIR /work
 
 # pi is the entrypoint; extra args from `docker run` are appended.
-ENTRYPOINT ["pi"]
+ENTRYPOINT ["agent-entry", "pi"]
