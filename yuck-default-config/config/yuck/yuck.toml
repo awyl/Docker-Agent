@@ -1,0 +1,93 @@
+# Global yuck config seeded into each yuck home by run-yuck.sh (copied from
+# yuck/yuck.example.toml). Lands at $XDG_CONFIG_HOME/yuck/yuck.toml in the container.
+# Reset with run-yuck.sh --reseed. Changed vs example: base_url, api_key, load_skills, thinking.
+
+[aiproxy]
+# Required. Global only.
+base_url = "http://host.containers.internal:9999/v1"
+# Required. Global only. "$NAME" reads env var NAME (yuck stops if it is unset).
+api_key = "AIPROXY_TOKEN" # literal placeholder; aiproxy ignores it (like pi)
+# aiproxy MCP servers to connect, comma or newline list. Unset = none.
+mcp_servers = "donsetch,ctx7,brain,skills"
+# aiproxy skills loaded into the prompt at start. Unset = none (the model can still
+# load_skill any listed skill on demand).
+load_skills = "using-superpowers" # off: not served by our aiproxy, only warns
+# Global only. Skills whose approved npm recipe is installed at startup (asks first).
+# install_skills = "reverse-engineer-anything"
+
+[model]
+# Required. A chat model id from aiproxy /models.
+default = "opencode-go/deepseek-v4.1-flash"
+# Sent as reasoning_effort. Unset = provider default. Common: low, medium, high.
+thinking = "high"
+
+# Per-model overrides, used when aiproxy /models (top level or metadata) lacks the value.
+# cache_ttl_secs has no aiproxy source: this is the only place to set it (default 300).
+# [models."opencode-go/deepseek-v4.1-flash"]
+# context_window = 1000000
+# max_tokens = 384000
+# cache_ttl_secs = 300
+
+[features]
+guardrails = true # global only
+todo = true       # todo list tool + reminders
+subagents = true  # agent tool (yuck and Claude Code children)
+presence = true   # heartbeat to aiproxy /presence, /presence command
+
+[modes]
+check_updates = true # global only; checks vendored mode texts against upstream
+# <mode> = "<level>"; omitted = the mode's default level.
+caveman = "full"  # off, lite, full, ultra, wenyan-lite, wenyan, wenyan-ultra, micro
+ponytail = "full" # off, lite, full, ultra
+adhd = "on"       # off, on
+
+[mcp]
+# How MCP functions reach the prompt: "true" defers them all behind tool_search (only
+# names in the prompt), "false" puts every stub in the prompt, "auto" defers when stubs
+# take >= 10% of the context window, "auto:N" uses N% (1..100). skills__* never defer.
+tool_search = "true"
+
+[subagents.claude]
+# --permission-mode for Claude Code children. Unset = your Claude Code settings.
+# "bypassPermissions" is refused.
+# permission_mode = "plan"
+
+[limits]
+code_run_secs = 300         # wall clock of one code run
+code_memory_mb = 512        # memory one code run may allocate
+code_output_chars = 30000   # code result kept before the middle is cut
+bash_foreground_secs = 15   # foreground bash before it moves to the background
+bash_kill_default_mins = 30 # background shell auto-kill, default
+bash_kill_max_mins = 120    # background shell auto-kill, most the model may ask for
+max_turns = 100             # model requests per task; then ends "partial", resumable
+cache_keepalive = true      # ping before the prompt cache expires while idle
+keepalive_max = 10          # pings per idle stretch
+max_agents = 20             # subagents running at once
+max_agent_depth = 3         # nesting; 1 = children cannot start children
+claude_kill_mins = 0        # cap on one Claude Code child turn; 0 = no limit
+model_timeout_secs = 120    # no byte for this long fails a model/MCP/catalog call
+
+[guardrails]
+enabled = true
+# Global only. Built-ins: no access to secret files (.env, .env.*, *.pem, id_rsa*,
+# id_ed25519*, .netrc, credentials.json, auth.json) and a confirm gate on dangerous
+# commands (rm -rf /, sudo, mkfs, dd, chmod -R 777, ...).
+apply_builtin_defaults = true
+
+[guardrails.permission_gate]
+# Matching commands need confirmation; headless runs cannot give it, so they are denied.
+require_confirmation = true
+# Extra patterns, added to the built-ins. Glob, or regex with regex = true.
+# patterns = [{ pattern = "git push --force", description = "force push" }]
+# auto_deny_patterns = [{ pattern = "curl * | sh" }]
+# allowed_patterns = [{ pattern = "sudo apt list" }]
+
+# File rules, added to the built-ins (a rule with a built-in's id replaces it).
+# [[guardrails.policies.rules]]
+# id = "secrets-dir"
+# patterns = [{ pattern = "secrets/**" }]
+# allowed_patterns = [{ pattern = "secrets/README.md" }]
+# protection = "no_access"     # none, read_only, no_access (default)
+# only_if_exists = true
+# block_message = "{file} holds secrets"
+# enabled = true

@@ -7,6 +7,7 @@
 #   run-claude.sh -> agent-claude
 #   run-pi.sh     -> agent-pi
 #   run-goose.sh  -> agent-goose
+#   run-yuck.sh   -> agent-yuck
 #   build.sh      -> agent-build
 #
 # Usage:
@@ -27,6 +28,7 @@ links=(
   "run-claude.sh:agent-claude"
   "run-pi.sh:agent-pi"
   "run-goose.sh:agent-goose"
+  "run-yuck.sh:agent-yuck"
   "build.sh:agent-build"
 )
 

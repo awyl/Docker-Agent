@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Checks that all three runners resolve their store identically -- if they ever
+# Checks that all runners resolve their store identically -- if they ever
 # disagree, one project ends up with two stores. Sandboxed HOME in a temp dir;
 # no container is started (`--edit` cds into the resolved store and opens ".",
 # so VISUAL='sh -c pwd' prints the resolved path).
@@ -16,7 +16,7 @@ ck(){ if [[ "$3" == *"$2"* ]]; then echo "    PASS  $1"; pass=$((pass+1))
       else echo "    FAIL  $1"; echo "          want ~ $2"; echo "          got    $3"; fail=$((fail+1)); fi; }
 
 mkdir -p "$T/home"
-for spec in "run-pi.sh:pi" "run-claude.sh:claude" "run-goose.sh:goose"; do
+for spec in "run-pi.sh:pi" "run-claude.sh:claude" "run-goose.sh:goose" "run-yuck.sh:yuck"; do
   prog="${spec%%:*}"; agent="${spec##*:}"
   echo "== $prog =="
   run(){ env HOME="$T/home" VISUAL='sh -c pwd' bash "$REPO/$prog" "$@" 2>&1; }

@@ -63,6 +63,32 @@ Existing config is never overwritten (it copies no-clobber, so a seeded
 and runtime state are intentionally excluded from the bundle. To push updated
 defaults into a config that already exists, run `run-claude.sh --reseed`.
 
+### `agentic-yuck`
+
+Our Rust harness, built `FROM agentic-claude` so yuck's Claude Code subagent
+kind finds `claude`. yuck has no remote: `build.sh` passes the checkout at
+`$YUCK_SRC` (default `../yuck`) as the `yuck` build context and skips the image
+when it's missing. Cargo registry + target are BuildKit cache mounts, so
+rebuilds are incremental.
+
+`run-yuck.sh` is a thin wrapper over `run-claude.sh` (same flags). yuck keeps
+one agent dir: `<store>/yuck` (isolated), the `-c` dir, or `~/.yuck-home` (`-H`):
+
+- `claude/` + `claude.json` — its own Claude config for the Claude Code
+  subagent, seeded from `claude-default-config/` and the host login exactly like
+  agent-claude (`-H` uses the host `~/.claude` instead).
+- `home/` → `/home/dev/.yuck-home`; `XDG_CONFIG_HOME`/`XDG_DATA_HOME` point under
+  it, so sessions (`--resume`/`--continue`) and AFT state persist. Its
+  `config/yuck/yuck.toml` is seeded from `yuck-default-config/` (aiproxy on the
+  host, placeholder key like pi's `aiproxy.json`).
+
+`--edit` opens the agent dir, `--reseed` resets both the Claude defaults and the
+`yuck-default-config/` files (old ones kept as `.bak`), `--del` removes the whole
+yuck agent dir and leaves agent-claude's store alone.
+
+The bash sandbox (user + mount namespaces) works under rootless Podman. Docker
+Engine's default seccomp blocks it; yuck then falls back to command checks.
+
 ### `agentic-pi`
 
 Adds `@earendil-works/pi-coding-agent` (binary `pi`) on top of the base.
@@ -145,6 +171,7 @@ This creates:
 | `agent-claude` | `run-claude.sh` |
 | `agent-pi` | `run-pi.sh` |
 | `agent-goose` | `run-goose.sh` |
+| `agent-yuck` | `run-yuck.sh` |
 | `agent-build` | `build.sh` |
 
 Then, from anywhere:
@@ -174,6 +201,7 @@ config dir below is used only with `-H`:
 | `./run-claude.sh` | Claude Code | `~/.claude` (+ `~/.claude.json`) |
 | `./run-pi.sh` | Pi | `~/.pi` |
 | `./run-goose.sh` | goose | `~/.config/goose` |
+| `./run-yuck.sh` | yuck | `~/.claude` for its Claude subagent; yuck home `~/.yuck-home` |
 
 ```bash
 ./run-claude.sh [-i | -H | -c CONFIG_DIR] [-w WORK_DIR] [-n NAME] [--edit] [--del] \

@@ -9,6 +9,7 @@
 #   agentic-claude:latest       (Dockerfile.claude)
 #   agentic-goose:latest        (Dockerfile.goose)
 #   agentic-pi:latest           (Dockerfile.pi)
+#   agentic-yuck:latest         (Dockerfile.yuck, FROM agentic-claude; source from $YUCK_SRC)
 #
 # Usage:
 #   ./build.sh                 # build base + all agents (all cached)
@@ -22,6 +23,7 @@
 #
 # Env:
 #   UID, GID      override the uid/gid baked in (default: current user)
+#   YUCK_SRC      yuck checkout to build agentic-yuck from (default: ../yuck)
 #   ENGINE        container engine: docker, or `container` for Apple's CLI on
 #                 macOS. Auto-detected from PATH when unset (docker preferred).
 set -euo pipefail
@@ -44,6 +46,7 @@ cd "$SRC"
 . "$SRC/lib/engine.sh"
 engine_select build.sh || exit 1
 
+YUCK_SRC="${YUCK_SRC:-$SRC/../yuck}"
 UID_ARG="${UID:-$(id -u)}"
 GID_ARG="${GID:-$(id -g)}"
 
@@ -52,6 +55,7 @@ agents=(
   "claude:Dockerfile.claude:agentic-claude:latest"
   "goose:Dockerfile.goose:agentic-goose:latest"
   "pi:Dockerfile.pi:agentic-pi:latest"
+  "yuck:Dockerfile.yuck:agentic-yuck:latest"
 )
 
 base_only=0
@@ -94,7 +98,7 @@ known() {
 if [ "$base_only" -eq 0 ]; then
   for name in ${selected[@]+"${selected[@]}"}; do
     if ! known "$name"; then
-      echo "ERROR: unknown agent '$name' (known: claude goose pi)" >&2
+      echo "ERROR: unknown agent '$name' (known: claude goose pi yuck)" >&2
       exit 1
     fi
   done
@@ -123,9 +127,20 @@ for name in ${selected[@]+"${selected[@]}"}; do
     dockerfile="${rest%%:*}"
     image="${rest#*:}"
 
+    # yuck has no remote: its checkout comes in as the `yuck` build context.
+    extra=()
+    if [ "$name" = yuck ]; then
+      if [ ! -f "$YUCK_SRC/Cargo.toml" ]; then
+        [ "$explicit" -eq 1 ] && { echo "ERROR: no yuck checkout at $YUCK_SRC (set YUCK_SRC)" >&2; exit 1; }
+        echo "==> Skipping $image (no yuck checkout at $YUCK_SRC; set YUCK_SRC)"
+        continue
+      fi
+      extra=(--build-context "yuck=$YUCK_SRC")
+    fi
+
     echo "==> Building $image  ($dockerfile)"
     "$ENGINE" build ${docker_flags[@]+"${docker_flags[@]}"} \
-      ${agent_flags[@]+"${agent_flags[@]}"} -f "$dockerfile" \
+      ${agent_flags[@]+"${agent_flags[@]}"} ${extra[@]+"${extra[@]}"} -f "$dockerfile" \
       --build-arg "UID=$UID_ARG" --build-arg "GID=$GID_ARG" \
       -t "$image" .
   done

@@ -73,6 +73,12 @@ SCRIPT_DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"
 . "$SCRIPT_DIR/lib/engine.sh"
 
 IMAGE="${IMAGE:-agentic-claude:latest}"
+# run-yuck.sh reuses this runner with AGENT_CMD=yuck. yuck keeps one agent dir
+# (isolated: <store>/yuck) holding claude/ + claude.json for its Claude Code
+# subagent (seeded/reseeded exactly like agent-claude's) and home/ for yuck
+# itself (sessions, AFT state, yuck.toml from yuck-default-config/).
+AGENT_CMD="${AGENT_CMD:-claude}"
+SUB=claude; [ "$AGENT_CMD" = yuck ] && SUB=yuck
 CONFIG_DIR="$HOME/.claude"
 WORK_DIR="$PWD"
 NAME=""
@@ -199,7 +205,7 @@ if [ "$DEL" -eq 1 ]; then
     PROJ="$(store_label "$WORK_DIR")"
     STORE="$(store_dir_for "$_id" "$PROJ")"
   fi
-  DEL_DIR="$STORE/claude"
+  DEL_DIR="$STORE/$SUB"
   if [ ! -e "$DEL_DIR" ]; then
     echo "--del: nothing to delete at $DEL_DIR"; exit 0
   fi
@@ -213,12 +219,25 @@ if [ "$DEL" -eq 1 ]; then
   exit 0
 fi
 
+# AGENT_DIR: what --edit opens. For claude it is the config dir itself; yuck
+# nests its claude config in it, except -H, which uses the host ~/.claude.
 if [ "$ISOLATE" -eq 1 ]; then
   # Per-project AND per-agent, keyed to the repo's root commit rather than the
-  # folder name: ~/.docker-agent/<repo-name>-<root12>/claude
+  # folder name: ~/.docker-agent/<repo-name>-<root12>/<claude|yuck>
   [ "$NO_GIT_INIT" -eq 1 ] || store_git_init "$WORK_DIR" run-claude.sh || exit 1
   _id="$(store_repo_id "$WORK_DIR" run-claude.sh)" || exit 1
-  CONFIG_DIR="$(store_dir_for "$_id" "$(store_label "$WORK_DIR")")/claude"
+  AGENT_DIR="$(store_dir_for "$_id" "$(store_label "$WORK_DIR")")/$SUB"
+elif [ "$HOST" -eq 1 ] && [ "$SUB" = yuck ]; then
+  AGENT_DIR="$HOME/.yuck-home"
+else
+  AGENT_DIR="$CONFIG_DIR"
+fi
+mkdir -p "$AGENT_DIR"; AGENT_DIR="$(cd "$AGENT_DIR" && pwd)"
+CONFIG_DIR="$AGENT_DIR"
+if [ "$SUB" = yuck ]; then
+  if [ "$HOST" -eq 1 ]; then CONFIG_DIR="$HOME/.claude"; else CONFIG_DIR="$AGENT_DIR/claude"; fi
+fi
+if [ "$ISOLATE" -eq 1 ]; then
   # Seed credentials so the fresh isolated config is already logged in.
   if [ ! -e "$CONFIG_DIR/.credentials.json" ] && [ -e "$HOME/.claude/.credentials.json" ]; then
     mkdir -p "$CONFIG_DIR"
@@ -275,6 +294,13 @@ DEFAULT_CONFIG="$SCRIPT_DIR/claude-default-config"
 if [ ! -e "$CONFIG_DIR/settings.json" ] && [ -d "$DEFAULT_CONFIG/claude" ]; then
   cp -rn "$DEFAULT_CONFIG/claude/." "$CONFIG_DIR/" || true
 fi
+# yuck's own files: seed yuck-default-config/ (yuck.toml) into its home, no-clobber.
+YUCK_DEFAULT="$SCRIPT_DIR/yuck-default-config"
+if [ "$SUB" = yuck ]; then
+  YUCK_HOME="$AGENT_DIR/home"
+  mkdir -p "$YUCK_HOME"
+  cp -rn "$YUCK_DEFAULT/." "$YUCK_HOME/" || true
+fi
 
 # --reseed: overwrite the bundled files and the default claude.json keys with the
 # repo defaults, then exit. Everything else in the config dir (credentials,
@@ -301,6 +327,14 @@ if os.path.exists(os.environ["DEFAULT_JSON"]):
     cj.update(json.load(open(os.environ["DEFAULT_JSON"])))
 json.dump(cj, open(os.environ["CONFIG_JSON"], "w"), indent=2)'
   echo "reseeded $CONFIG_DIR from defaults (old: settings.json.bak, claude.json.bak)"
+  if [ "$SUB" = yuck ]; then
+    (cd "$YUCK_DEFAULT" && find . -type f) | while read -r f; do
+      [ -e "$YUCK_HOME/$f" ] && cp "$YUCK_HOME/$f" "$YUCK_HOME/$f.bak"
+      mkdir -p "$(dirname "$YUCK_HOME/$f")"
+      cp "$YUCK_DEFAULT/$f" "$YUCK_HOME/$f"
+      echo "reseeded $YUCK_HOME/${f#./} (old: .bak)"
+    done
+  fi
   exit 0
 fi
 
@@ -308,7 +342,7 @@ fi
 if [ "$EDIT" -eq 1 ]; then
   ED="${VISUAL:-${EDITOR:-}}"
   [ -z "$ED" ] && { command -v nvim >/dev/null 2>&1 && ED=nvim || ED=vi; }
-  cd "$CONFIG_DIR" && exec $ED .
+  cd "$AGENT_DIR" && exec $ED .
 fi
 
 # --mem-from / --mem-to: one-shot copy of the work-dir memory dir between the host
@@ -339,6 +373,9 @@ if [ "$MEM_FROM" -eq 1 ] || [ "$MEM_TO" -eq 1 ]; then
   exit 0
 fi
 
+AGENT_MOUNTS=()
+[ "$SUB" = yuck ] && AGENT_MOUNTS=(-v "$YUCK_HOME":/home/dev/.yuck-home)
+
 # --- Named container: a persistent sandbox we exec claude into ---
 # The container itself idles (sleep infinity); each invocation runs claude via
 # `exec`, so the container survives claude exiting. Mounts are fixed when
@@ -358,12 +395,13 @@ if [ -n "$NAME" ]; then
       -v "$SCCACHE_CACHE":/home/dev/.cache/sccache \
       -v "$CARGO_HOST/git":/home/dev/.cargo/git \
       -v "$CARGO_HOST/registry":/home/dev/.cargo/registry \
+      ${AGENT_MOUNTS[@]+"${AGENT_MOUNTS[@]}"} \
       ${GIT_ENV[@]+"${GIT_ENV[@]}"} \
       -w /work \
       --entrypoint sleep \
       "$IMAGE" infinity >/dev/null
   fi
-  exec "$ENGINE" exec -it $USER_FLAG -w /work "$NAME" claude "$@"
+  exec "$ENGINE" exec -it $USER_FLAG -w /work "$NAME" "$AGENT_CMD" "$@"
 fi
 
 # --- Unnamed: throwaway container, removed on exit ---
@@ -376,6 +414,7 @@ exec "$ENGINE" run --rm -it $USER_FLAG \
   -v "$SCCACHE_CACHE":/home/dev/.cache/sccache \
   -v "$CARGO_HOST/git":/home/dev/.cargo/git \
   -v "$CARGO_HOST/registry":/home/dev/.cargo/registry \
+  ${AGENT_MOUNTS[@]+"${AGENT_MOUNTS[@]}"} \
   ${GIT_ENV[@]+"${GIT_ENV[@]}"} \
   -w /work \
   "$IMAGE" "$@"

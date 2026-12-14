@@ -1,0 +1,43 @@
+# syntax=docker/dockerfile:1
+#
+# yuck (our Rust agent harness) runner, built on agentic-claude so yuck's
+# Claude Code subagent kind finds `claude` on PATH.
+# Build agentic-claude first (./build.sh claude).
+#
+# yuck has no remote, so its source comes in as a named build context:
+#   docker build -f Dockerfile.yuck --build-context yuck=../yuck \
+#     --build-arg UID="$(id -u)" --build-arg GID="$(id -g)" \
+#     -t agentic-yuck:latest .
+# (UID/GID only matter for agentic-claude, which creates the `dev` user.)
+#
+# Bind-mounted at RUN time (see run-yuck.sh):
+#   - host repo               -> /work
+#   - yuck home (sessions)    -> /home/dev/.yuck-home   (XDG dirs point under it)
+#   - host ~/.config/yuck     -> /home/dev/.yuck-home/config/yuck  (read-only, has the aiproxy key)
+#   - claude config           -> /home/dev/.claude (+ .claude.json), for the subagent
+
+# ---- build: reuse the base's Rust toolchain ----
+FROM agentic-dev-base:latest AS build
+# No sccache in here; the cache mounts below keep rebuilds incremental.
+ENV RUSTC_WRAPPER=
+WORKDIR /src
+COPY --from=yuck Cargo.toml Cargo.lock ./
+COPY --from=yuck src ./src
+COPY --from=yuck vendor ./vendor
+# --locked: libc is pinned on purpose (see yuck's Cargo.toml).
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/src/target \
+    set -eux; \
+    cargo build --release --locked; \
+    install -m 0755 target/release/yuck /usr/local/bin/yuck
+
+# ---- runtime ----
+FROM agentic-claude:latest
+COPY --from=build /usr/local/bin/yuck /usr/local/bin/yuck
+RUN yuck --help >/dev/null
+
+# Config + sessions + AFT state live under the one mounted yuck home.
+ENV XDG_CONFIG_HOME=/home/dev/.yuck-home/config \
+    XDG_DATA_HOME=/home/dev/.yuck-home/data
+
+ENTRYPOINT ["yuck"]
