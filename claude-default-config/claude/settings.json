@@ -58,7 +58,7 @@
   "enabledPlugins": {
     "caveman@caveman": true,
     "superpowers@claude-plugins-official": true,
-    "code-simplifier@claude-plugins-official": true,
+    "code-simplifier@claude-plugins-official": false,
     "i-have-adhd@i-have-adhd": true,
     "ponytail@ponytail": true
   },
