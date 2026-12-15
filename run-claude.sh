@@ -375,6 +375,8 @@ fi
 
 AGENT_MOUNTS=()
 [ "$SUB" = yuck ] && AGENT_MOUNTS=(-v "$YUCK_HOME":/home/dev/.yuck-home)
+hc_bridge_opts
+AGENT_MOUNTS+=(${HC_MOUNTS[@]+"${HC_MOUNTS[@]}"})
 
 # --- Named container: a persistent sandbox we exec claude into ---
 # The container itself idles (sleep infinity); each invocation runs claude via
@@ -401,7 +403,7 @@ if [ -n "$NAME" ]; then
       --entrypoint agent-entry \
       "$IMAGE" sleep infinity >/dev/null
   fi
-  exec "$ENGINE" exec -it $USER_FLAG -w /work "$NAME" "$AGENT_CMD" "$@"
+  exec "$ENGINE" exec -it $USER_FLAG ${HC_ENV[@]+"${HC_ENV[@]}"} -w /work "$NAME" "$AGENT_CMD" "$@"
 fi
 
 # --- Unnamed: throwaway container, removed on exit ---
@@ -416,5 +418,6 @@ exec "$ENGINE" run --rm -it $USER_FLAG \
   -v "$CARGO_HOST/registry":/home/dev/.cargo/registry \
   ${AGENT_MOUNTS[@]+"${AGENT_MOUNTS[@]}"} \
   ${GIT_ENV[@]+"${GIT_ENV[@]}"} \
+  ${HC_ENV[@]+"${HC_ENV[@]}"} \
   -w /work \
   "$IMAGE" "$@"

@@ -1,0 +1,157 @@
+#!/usr/bin/env node
+// Host-side gate between sandboxed agents and herdr-core (hc).
+//
+// A mounted hc socket would give a container a shell as you on the host (hc
+// has no per-client permissions). Instead, containers get bin/hc-shim as `hc`,
+// which talks to this broker over its own socket. The broker runs the real hc
+// only for a small allowlist, and only against terminals labeled sandbox=1:
+//
+//   ls [--all]                         only sandbox=1 terminals
+//   get|read <t> [--lines N]           read a sandboxed terminal
+//   wait [<t>] [--children any|all] [--output X] [--timeout N]
+//   send <t> <text> [--wait] [--if idle|working] [--timeout N]   (no --force)
+//   run [--agent claude|pi|goose|yuck] [--name <n>] [<task>]
+//                                      starts that agent-* runner (default
+//                                      claude), labeled sandbox=1, in the
+//                                      caller's cwd; yuck takes no task (send it)
+//
+// Start the first agent yourself with the label:
+//   hc run --bg --label sandbox=1 --name main agent-claude
+//
+// Env: HC_BIN (default hc), HC_BROKER_SOCK
+//      (default $XDG_RUNTIME_DIR/hc-broker/sock; its dir is what run-claude.sh mounts).
+'use strict'
+const net = require('net'), fs = require('fs'), path = require('path')
+const { execFile } = require('child_process')
+
+const HC = process.env.HC_BIN || 'hc'
+// Runner argv, and what goes before the task (null: no task on the command line).
+// Absolute repo paths, since the hc server's PATH may lack the agent-* links.
+const runner = name => path.join(__dirname, '..', `run-${name}.sh`)
+const AGENTS = {
+  claude: [[runner('claude')], ['--']],
+  pi: [[runner('pi')], ['--']],
+  goose: [[runner('goose')], ['--', 'run', '-s', '-t']],
+  yuck: [[runner('yuck')], null],
+}
+const SOCK = process.env.HC_BROKER_SOCK ||
+  path.join(process.env.XDG_RUNTIME_DIR || `/run/user/${process.getuid()}`, 'hc-broker', 'sock')
+
+const hc = args => new Promise(res =>
+  execFile(HC, args, { maxBuffer: 64 << 20 }, (err, stdout, stderr) =>
+    res({ code: err ? (typeof err.code === 'number' ? err.code : 1) : 0, stdout, stderr })))
+
+const deny = msg => ({ code: 2, stdout: '', stderr: `hc-broker: ${msg}\n` })
+
+async function sandboxed() {
+  const r = await hc(['ls', '--json', '--label', 'sandbox=1'])
+  return r.code ? [] : JSON.parse(r.stdout).terminals
+}
+const find = (list, t) => list.find(x => x.address === t || x.name === t)
+
+// Split argv into positionals and allowed flags; anything else is refused.
+function parse(argv, flags) {
+  const pos = [], opt = {}
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i]
+    if (!a.startsWith('--')) { pos.push(a); continue }
+    if (!(a in flags)) throw new Error(`option ${a} not allowed`)
+    if (flags[a] === true) opt[a] = true
+    else {
+      const v = argv[++i]
+      if (v === undefined || !flags[a].test(v)) throw new Error(`bad value for ${a}`)
+      opt[a] = v
+    }
+  }
+  return { pos, opt }
+}
+const INT = /^\d{1,6}$/
+const flat = opt => Object.entries(opt).flatMap(([k, v]) => v === true ? [k] : [k, v])
+
+async function handle({ argv, caller }) {
+  if (!Array.isArray(argv) || !argv.every(a => typeof a === 'string')) return deny('bad request')
+  const [verb, ...rest] = argv
+  const list = await sandboxed()
+  const target = t => {
+    if (!t || !find(list, t)) throw new Error(`terminal ${t || '(none)'} is not a sandbox=1 terminal`)
+    return t
+  }
+  const me = typeof caller === 'string' && find(list, caller) ? caller : null
+  try {
+    switch (verb) {
+      case 'ls': {
+        const { pos, opt } = parse(rest, { '--all': true, '--json': true })
+        if (pos.length) throw new Error('ls takes no arguments')
+        return hc(['ls', '--json', '--label', 'sandbox=1', ...(opt['--all'] ? ['--all'] : [])])
+      }
+      case 'get': case 'read': {
+        const { pos, opt } = parse(rest, { '--lines': INT, '--json': true })
+        if (pos.length !== 1) throw new Error(`${verb} needs one terminal`)
+        if (verb === 'get' && opt['--lines']) throw new Error('get has no --lines')
+        return hc([verb, target(pos[0]), ...flat(opt)])
+      }
+      case 'wait': {
+        const { pos, opt } = parse(rest, { '--children': /^(any|all)$/, '--output': /^[^\n]{1,200}$/, '--timeout': INT, '--json': true })
+        if (pos.length > 1) throw new Error('wait takes at most one terminal')
+        // hc's "caller" is the broker, so children default to the shim's terminal.
+        const t = pos[0] || (opt['--children'] ? me : null)
+        return hc(['wait', target(t), ...flat(opt)])
+      }
+      case 'send': {
+        const { pos, opt } = parse(rest, { '--wait': true, '--if': /^(idle|working)$/, '--timeout': INT, '--json': true })
+        if (pos.length !== 2) throw new Error('send needs a terminal and one text argument')
+        return hc(['send', target(pos[0]), pos[1], ...flat(opt)])
+      }
+      case 'run': {
+        const { pos, opt } = parse(rest, { '--agent': /^(claude|pi|goose|yuck)$/, '--name': /^[a-z0-9_-]{1,32}$/, '--json': true })
+        if (pos.length > 1) throw new Error('run takes at most one task string (the command is fixed)')
+        if (!me) throw new Error('run needs HC_TERMINAL_ID of a sandbox=1 terminal (its cwd is reused)')
+        const [[bin, ...args], pre] = AGENTS[opt['--agent'] || 'claude']
+        if (pos.length && !pre) throw new Error(`${opt['--agent']} takes no task here: run it, hc wait, then hc send the task`)
+        const cwd = find(list, me).cwd
+        return hc(['run', '--bg', '--json', '--label', 'sandbox=1', '--parent', me, '--cwd', cwd,
+          ...(opt['--name'] ? ['--name', opt['--name']] : []), '--', bin, ...args,
+          ...(pos.length ? [...pre, pos[0]] : [])])
+      }
+      default:
+        return deny(`"${verb}" not allowed (ls, get, read, wait, send, run)`)
+    }
+  } catch (e) { return deny(e.message) }
+}
+
+// One broker per socket: if one already answers, leave it be.
+const alive = sock => new Promise(res => {
+  const c = net.connect(sock, () => { c.destroy(); res(true) }).on('error', () => res(false))
+})
+
+// Exits once no sandbox=1 terminal has existed for IDLE_MS (agent-hc starts it
+// again on demand), so there is nothing to take down by hand.
+async function serve(sock = SOCK, idleMs = +(process.env.HC_BROKER_IDLE_MS || 60000)) {
+  if (await alive(sock)) { console.error(`hc-broker: already running on ${sock}`); return }
+  fs.mkdirSync(path.dirname(sock), { recursive: true, mode: 0o700 })
+  fs.rmSync(sock, { force: true })
+  let idleSince = Date.now()
+  setInterval(async () => {
+    if ((await sandboxed()).length) idleSince = Date.now()
+    else if (Date.now() - idleSince >= idleMs) {
+      fs.rmSync(sock, { force: true }); console.error('hc-broker: no sandbox=1 terminals, exiting'); process.exit(0)
+    }
+  }, Math.min(idleMs, 15000)).unref?.()
+  const srv = net.createServer(c => {
+    let buf = ''
+    c.on('data', d => {
+      buf += d
+      if (buf.length > 1 << 20) return c.destroy()
+      const i = buf.indexOf('\n')
+      if (i < 0) return
+      let req; try { req = JSON.parse(buf.slice(0, i)) } catch { req = {} }
+      handle(req).then(r => c.end(JSON.stringify(r) + '\n'), e => c.end(JSON.stringify(deny(e.message)) + '\n'))
+    })
+    c.on('error', () => {})
+  })
+  srv.listen(sock, () => { fs.chmodSync(sock, 0o600); console.error(`hc-broker: listening on ${sock}`) })
+  return srv
+}
+
+module.exports = { handle, serve }
+if (require.main === module) serve()

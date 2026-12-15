@@ -9,6 +9,8 @@
 #   run-goose.sh  -> agent-goose
 #   run-yuck.sh   -> agent-yuck
 #   build.sh      -> agent-build
+#   bin/hc-broker -> agent-hc-broker
+#   bin/agent-hc  -> agent-hc
 #
 # Usage:
 #   ./install.sh            # symlink into ~/.local/bin
@@ -30,6 +32,8 @@ links=(
   "run-goose.sh:agent-goose"
   "run-yuck.sh:agent-yuck"
   "build.sh:agent-build"
+  "bin/hc-broker:agent-hc-broker"
+  "bin/agent-hc:agent-hc"
 )
 
 installed=()

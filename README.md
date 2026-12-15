@@ -288,6 +288,35 @@ The trust/config JSON convention is `<config-dir>.json` — so `~/.claude` pairs
 with `~/.claude.json`, and `~/.claude-sandbox` pairs with `~/.claude-sandbox.json`
 (auto-created on first run). A custom config dir is created if it doesn't exist.
 
+## herdr-core (hc) bridge
+
+Agents in [herdr-core](https://herdr.dev/core/) terminals can talk to each other
+with `hc send/read/wait/run`, but a mounted hc socket would give a container a
+shell as you on the host (hc has no per-client permissions). So every agent
+image ships `bin/hc-shim` as `hc`, and the host runs `agent-hc-broker`
+(`bin/hc-broker`), which allows only `ls`, `get`, `read`, `wait`, `send` (no
+`--force`) and `run`, and only against terminals labeled `sandbox=1`.
+`run [--agent claude|pi|goose|yuck] [--name n] ["task"]` starts that
+`agent-*` runner (default claude), labeled `sandbox=1`, in the calling
+terminal's folder; yuck has no interactive task argument, so `hc wait` it and
+`hc send` the task.
+
+```bash
+agent-hc claude              # or pi / goose / yuck; -n NAME, -d to not attach
+agent-hc pi -- --continue    # runner args as usual; agent args after --
+```
+
+`agent-hc` starts the broker if needed, runs the agent in hc as `<repo>-<agent>`
+labeled `sandbox=1`, and attaches (or reattaches if it is already live). The
+broker exits by itself a minute after the last `sandbox=1` terminal is gone
+(`HC_BROKER_IDLE_MS`); its log is `$XDG_RUNTIME_DIR/hc-broker/log`.
+
+Every runner mounts `$XDG_RUNTIME_DIR/hc-broker` (only that dir) and passes
+`HC_TERMINAL_ID` when they exist; for a named container (`-n`) the broker dir
+must exist when the container is first created. Sandboxed agents can still type
+into each other, so keep host agents out of `sandbox=1`. Linux only (it relies on
+a bind-mounted Unix socket).
+
 ## Plugins
 
 The Claude image bakes in **no** plugins. They load at runtime from the mounted
@@ -356,6 +385,7 @@ run anywhere and never touch your real `~/.docker-agent`.
 ./test/store.sh          # resolver behaviour, in depth, via run-pi.sh
 ./test/store-agents.sh   # all four runners resolve identically
 ./test/engine.sh         # every runner builds the same command for both engines
+./test/hc-broker.sh      # hc-broker allowlist (fake hc) and shim round trip
 ```
 
 `test/engine.sh` stubs both engines with a script that echoes its argv, so it

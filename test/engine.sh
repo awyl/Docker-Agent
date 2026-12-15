@@ -56,6 +56,19 @@ for prog in run-pi.sh run-claude.sh run-goose.sh; do
   ck "docker: name probe"      "docker ps -aq -f name=^box$" "$out"
   ck "docker: creates"         "docker run -d --name box"    "$out"
   ck "docker: execs in"        "docker exec -it"             "$out"
+
+  # hc bridge: only the broker dir is mounted, only when it exists.
+  mkdir -p "$T/xdg"
+  out=$(XDG_RUNTIME_DIR="$T/xdg" HC_TERMINAL_ID= run docker "$prog" -w "$P")
+  nk "hc: no broker, no mount" "/run/hc-broker"         "$out"
+  mkdir -p "$T/xdg/hc-broker"
+  out=$(XDG_RUNTIME_DIR="$T/xdg" HC_TERMINAL_ID=t7 run docker "$prog" -w "$P")
+  ck "hc: mounts broker dir"   "-v $T/xdg/hc-broker:/run/hc-broker" "$out"
+  ck "hc: passes terminal id"  "-e HC_TERMINAL_ID=t7"   "$out"
+  out=$(XDG_RUNTIME_DIR="$T/xdg" HC_TERMINAL_ID=t7 run docker "$prog" -w "$P" -n box)
+  ck "hc: named mounts"        "-v $T/xdg/hc-broker:/run/hc-broker" "$out"
+  ck "hc: exec passes id"      "exec -it -e HC_TERMINAL_ID=t7" "$out"
+  rm -rf "$T/xdg"
 done
 
 echo "== build.sh =="

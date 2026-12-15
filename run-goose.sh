@@ -239,6 +239,8 @@ if [ "$#" -eq 0 ]; then
   set -- session
 fi
 
+hc_bridge_opts
+
 # --- Named container: a persistent sandbox we exec the agent into ---
 if [ -n "$NAME" ]; then
   if ctr_exists "$NAME"; then
@@ -254,10 +256,11 @@ if [ -n "$NAME" ]; then
       -v "$CARGO_HOST/git":/home/dev/.cargo/git \
       -v "$CARGO_HOST/registry":/home/dev/.cargo/registry \
       ${GIT_ENV[@]+"${GIT_ENV[@]}"} \
+      ${HC_MOUNTS[@]+"${HC_MOUNTS[@]}"} \
       -w /work --entrypoint agent-entry \
       "$IMAGE" sleep infinity >/dev/null
   fi
-  exec "$ENGINE" exec -it $USER_FLAG -w /work "$NAME" "$AGENT_CMD" "$@"
+  exec "$ENGINE" exec -it $USER_FLAG ${HC_ENV[@]+"${HC_ENV[@]}"} -w /work "$NAME" "$AGENT_CMD" "$@"
 fi
 
 # --- Unnamed: throwaway container, removed on exit ---
@@ -271,5 +274,6 @@ exec "$ENGINE" run --rm -it $USER_FLAG \
   -v "$CARGO_HOST/git":/home/dev/.cargo/git \
   -v "$CARGO_HOST/registry":/home/dev/.cargo/registry \
   ${GIT_ENV[@]+"${GIT_ENV[@]}"} \
+  ${HC_MOUNTS[@]+"${HC_MOUNTS[@]}"} ${HC_ENV[@]+"${HC_ENV[@]}"} \
   -w /work \
   "$IMAGE" "$@"

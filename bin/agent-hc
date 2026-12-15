@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# Start an agent in a herdr-core (hc) terminal, labeled sandbox=1, and attach.
+#
+#   agent-hc [-n NAME] [-d] <claude|pi|goose|yuck> [runner args...]
+#   (agent args after `--`, as with the runners: agent-hc pi -- --continue)
+#
+#   -n NAME   terminal name (default <repo>-<agent>); if it is live, just attach
+#   -d        don't attach (start it and print its address)
+#
+# Starts bin/hc-broker in the background if it isn't running; the broker exits
+# by itself a minute after the last sandbox=1 terminal is gone.
+# Env: HC_BIN (default hc).
+set -euo pipefail
+REPO="$(cd -P "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
+HC="${HC_BIN:-hc}"
+command -v "$HC" >/dev/null || { echo "agent-hc: $HC not found (install herdr-core or set HC_BIN)" >&2; exit 1; }
+
+NAME=""; ATTACH=1
+while getopts n:d o; do
+  case $o in n) NAME=$OPTARG ;; d) ATTACH=0 ;; *) exit 2 ;; esac
+done
+shift $((OPTIND - 1))
+AGENT="${1:-}"
+case "$AGENT" in claude|pi|goose|yuck) shift ;;
+  *) echo "usage: agent-hc [-n NAME] [-d] <claude|pi|goose|yuck> [runner args...]" >&2; exit 2 ;; esac
+
+if [ -z "$NAME" ]; then
+  top="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+  NAME="$(basename "$top" | tr 'A-Z' 'a-z' | tr -c 'a-z0-9_\n-' '-')"
+  NAME="${NAME:0:$((31 - ${#AGENT}))}-$AGENT"
+fi
+
+# Broker first, so the runner sees its dir and mounts it.
+SOCK="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/hc-broker/sock"
+if [ ! -S "$SOCK" ] || ! node -e 'require("net").connect(process.argv[1]).on("connect",()=>process.exit(0)).on("error",()=>process.exit(1))' "$SOCK"; then
+  mkdir -p "$(dirname "$SOCK")"
+  HC_BIN="$HC" setsid node "$REPO/bin/hc-broker" </dev/null >>"$(dirname "$SOCK")/log" 2>&1 &
+  for _ in $(seq 50); do [ -S "$SOCK" ] && break; sleep 0.1; done
+  [ -S "$SOCK" ] || { echo "agent-hc: hc-broker did not start; see $(dirname "$SOCK")/log" >&2; exit 1; }
+fi
+
+if ! "$HC" get "$NAME" --json 2>/dev/null | grep -q '"state":"live"'; then
+  "$HC" run --bg --json --no-parent --label sandbox=1 --name "$NAME" -- "$REPO/run-$AGENT.sh" "$@" >/dev/null
+fi
+if [ "$ATTACH" = 1 ]; then exec "$HC" attach "$NAME"; fi
+echo "$NAME"

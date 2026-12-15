@@ -273,6 +273,8 @@ fi
 _sp="$CONFIG_SRC/agent/git/github.com/obra/superpowers/.pi/extensions/superpowers.ts"
 [ -f "$_sp" ] && perl -pi -e 's/timestamp: Date\.now\(\),/timestamp: 0,/' "$_sp"
 
+hc_bridge_opts
+
 # --- Named container: a persistent sandbox we exec the agent into ---
 if [ -n "$NAME" ]; then
   if ctr_exists "$NAME"; then
@@ -289,10 +291,11 @@ if [ -n "$NAME" ]; then
       -v "$CARGO_HOST/git":/home/dev/.cargo/git \
       -v "$CARGO_HOST/registry":/home/dev/.cargo/registry \
       ${GIT_ENV[@]+"${GIT_ENV[@]}"} \
+      ${HC_MOUNTS[@]+"${HC_MOUNTS[@]}"} \
       -w /work --entrypoint agent-entry \
       "$IMAGE" sleep infinity >/dev/null
   fi
-  exec "$ENGINE" exec -it $USER_FLAG -e "XDG_DATA_HOME=$XDG_DATA_DST" -e "XDG_CONFIG_HOME=$XDG_CONFIG_DST" -w /work "$NAME" "$AGENT_CMD" "$@"
+  exec "$ENGINE" exec -it $USER_FLAG ${HC_ENV[@]+"${HC_ENV[@]}"} -e "XDG_DATA_HOME=$XDG_DATA_DST" -e "XDG_CONFIG_HOME=$XDG_CONFIG_DST" -w /work "$NAME" "$AGENT_CMD" "$@"
 fi
 
 # --- Unnamed: throwaway container, removed on exit ---
@@ -307,5 +310,6 @@ exec "$ENGINE" run --rm -it $USER_FLAG \
   -v "$CARGO_HOST/git":/home/dev/.cargo/git \
   -v "$CARGO_HOST/registry":/home/dev/.cargo/registry \
   ${GIT_ENV[@]+"${GIT_ENV[@]}"} \
+  ${HC_MOUNTS[@]+"${HC_MOUNTS[@]}"} ${HC_ENV[@]+"${HC_ENV[@]}"} \
   -w /work \
   "$IMAGE" "$@"

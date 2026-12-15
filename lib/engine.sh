@@ -79,3 +79,15 @@ engine_rm() {
     echo "docker rm -f"
   fi
 }
+
+# herdr-core bridge: when bin/hc-broker runs on the host, mount only its socket
+# dir (the image's `hc` is bin/hc-shim, never the real hc socket) and pass the
+# hc terminal id so the broker knows which sandbox=1 terminal is calling.
+# Sets $HC_MOUNTS (run only) and $HC_ENV (run and exec).
+hc_bridge_opts() {
+  local dir="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/hc-broker"
+  HC_MOUNTS=(); HC_ENV=()
+  [ -d "$dir" ] && HC_MOUNTS=(-v "$dir":/run/hc-broker)
+  [ -n "${HC_TERMINAL_ID:-}" ] && HC_ENV=(-e HC_TERMINAL_ID="$HC_TERMINAL_ID")
+  return 0
+}

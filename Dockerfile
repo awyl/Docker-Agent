@@ -143,6 +143,10 @@ RUN set -eux; \
         'exec "$@"' > /usr/local/bin/agent-entry; \
     chmod 0755 /usr/local/bin/agent-entry
 
+# `hc` in every agent image is a shim to the host's hc-broker (bin/hc-broker),
+# so agents can reach other sandbox=1 herdr-core terminals but never the real hc.
+COPY --chmod=0755 bin/hc-shim /usr/local/bin/hc
+
 # Sanity: fail the build if any tool is missing.
 RUN set -eux; \
     rustc --version; cargo --version; clippy-driver --version; rust-analyzer --version; sccache --version; mold --version; \
