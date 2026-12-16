@@ -1,11 +1,23 @@
 # Global yuck config seeded into each yuck home by run-yuck.sh (copied from
 # yuck/yuck.example.toml). Lands at $XDG_CONFIG_HOME/yuck/yuck.toml in the container.
-# Reset with run-yuck.sh --reseed. Changed vs example: base_url, api_key, load_skills, thinking.
+# Reset with run-yuck.sh --reseed. Changed vs example: base_url, api_key, load_skills, thinking, hooks.
+#
+# yuck config, every key with its default value.
+#
+# Global:  ~/.config/yuck/yuck.toml  (or $XDG_CONFIG_HOME/yuck/yuck.toml, or --config)
+# Project: <repo root>/.yuck/yuck.toml, merged over the global one per key.
+#          The project file is untrusted: keys marked "global only" are ignored there,
+#          and [limits] / [guardrails] in it can only tighten.
+#
+# Copy as the global:  cp yuck.example.toml ~/.config/yuck/yuck.toml
+# Then delete what you don't change, so later default changes still reach you.
 
 [aiproxy]
 # Required. Global only.
 base_url = "http://host.containers.internal:9999/v1"
 # Required. Global only. "$NAME" reads env var NAME (yuck stops if it is unset).
+# "$NAME" keeps the key out of this file; bash commands the model runs never see NAME.
+# Semantic search works with either form: AFT only talks to a local forwarder in yuck.
 api_key = "AIPROXY_TOKEN" # literal placeholder; aiproxy ignores it (like pi)
 # aiproxy MCP servers to connect, comma or newline list. Unset = none.
 mcp_servers = "donsetch,ctx7,brain,skills"
@@ -18,7 +30,8 @@ load_skills = "using-superpowers" # off: not served by our aiproxy, only warns
 [model]
 # Required. A chat model id from aiproxy /models.
 default = "opencode-go/deepseek-v4.1-flash"
-# Sent as reasoning_effort. Unset = provider default. Common: low, medium, high.
+# Unset = provider default. One of: minimal, low, medium, high, xhigh. Mapped per surface
+# (reasoning_effort for chat, a thinking budget for messages, reasoning effort for responses).
 thinking = "high"
 
 # Per-model overrides, used when aiproxy /models (top level or metadata) lacks the value.
@@ -27,19 +40,20 @@ thinking = "high"
 # context_window = 1000000
 # max_tokens = 384000
 # cache_ttl_secs = 300
+# execute_threshold = 300000   # or "40%"; overrides the tiers for this model
 
 [features]
-guardrails = true # global only
-todo = true       # todo list tool + reminders
-subagents = true  # agent tool (yuck and Claude Code children)
-presence = true   # heartbeat to aiproxy /presence, /presence command
+guardrails = true   # global only
+todo = true         # todo list tool + reminders
+subagents = true    # agent tool (yuck and Claude Code children)
+presence = true     # heartbeat to aiproxy /presence, /presence command
 
 [modes]
-check_updates = true # global only; checks vendored mode texts against upstream
+check_updates = true   # global only; checks vendored mode texts against upstream
 # <mode> = "<level>"; omitted = the mode's default level.
-caveman = "full"  # off, lite, full, ultra, wenyan-lite, wenyan, wenyan-ultra, micro
-ponytail = "full" # off, lite, full, ultra
-adhd = "on"       # off, on
+caveman = "full"       # off, lite, full, ultra, wenyan-lite, wenyan, wenyan-ultra, micro
+ponytail = "full"      # off, lite, full, ultra
+adhd = "on"            # off, on
 
 [mcp]
 # How MCP functions reach the prompt: "true" defers them all behind tool_search (only
@@ -47,25 +61,78 @@ adhd = "on"       # off, on
 # take >= 10% of the context window, "auto:N" uses N% (1..100). skills__* never defer.
 tool_search = "true"
 
+[aft]
+# AFT functions hidden from the model, by name (all on by default; each adds prompt text).
+# Unknown names print a yuck: line. "search" also stops sending source chunks to the
+# embeddings endpoint.
+# disabled = ["search", "callgraph"]
+disabled = []
+
+[embeddings]
+# aiproxy embeddings model, used by AFT semantic search (and later by context memory).
+model = "embeddings-local/all-MiniLM-L6-v2"
+
+[sandbox]
+# Git config, hooks and info (repo, worktrees, submodules, global config) are always read-only
+# for model bash; commits and branches still work. Missing global git config files are created
+# empty so they can be frozen. Known limit: a background task can plant a `commondir` until
+# the next bash call, git run or shutdown removes it.
+# Global only. Bash commands the model runs never see env vars yuck's config reads
+# ("$NAME") or whose names look secret (API_KEY, TOKEN, SECRET, PASSWORD, CREDENTIAL,
+# PRIVATE_KEY, ...). List names here to let such a var through anyway; yuck's own
+# keys always stay hidden.
+# pass_env = ["GH_TOKEN"]
+pass_env = []
+
+[hooks]
+# Global only. Argv run with no shell around each REPL turn (a whole tool loop is one
+# turn); output discarded, not awaited. E.g. tell herdr the agent state:
+turn_start = ["sh", "-c", "printf '\\e]7501;state=working:app=yuck\\e\\\\' > /dev/tty"]
+turn_end   = ["sh", "-c", "printf '\\e]7501;state=idle:app=yuck\\e\\\\' > /dev/tty"]
+
+[store]
+# Session database file. Global config only: a [store] in a project file is ignored (with a
+# yuck: line). Default: yuck.db in yuck's data dir. "~/" is your home, a relative path is
+# under the data dir. Local disk only: not a sync or network folder (SQLite and the session
+# leases break there; a remote store backend comes later). Changing it needs a restart
+# (/reload says so).
+# sessions = "~/.local/share/yuck/yuck.db"
+
+[context]
+# What is sent to the model is a managed view of the log: old tool output is dropped on rebuild passes.
+enabled = true              # false: send the whole log (an overflow still gets one emergency trim)
+# Where a rebuild pass may drop output: the first tier whose window >= the model's wins; beyond the last, the last.
+# "N%" is a share of the window, a number is tokens; the result is clamped to 20-90% of the window.
+# thresholds = [
+#   { window = 256000, at = "65%" },
+#   { window = 512000, at = 250000 },
+#   { window = 1000000, at = "40%" },
+# ]
+reduce = true               # §N§ tags, ctx_reduce and reduction reminders; false = none of it
+temporal_awareness = true   # add pause markers like <!-- +2h 15m --> after long gaps
+history_budget = 15         # historian rounds kept per prompt; clamped to 1-50
+memory_budget = 4000        # tokens of project memories shown in every prompt (max 50000); the rest stay findable with ctx_search
+historian_model = "opencode-go/deepseek-v4.1-flash"  # model that summarizes compartments
+
 [subagents.claude]
 # --permission-mode for Claude Code children. Unset = your Claude Code settings.
 # "bypassPermissions" is refused.
 # permission_mode = "plan"
 
 [limits]
-code_run_secs = 300         # wall clock of one code run
-code_memory_mb = 512        # memory one code run may allocate
-code_output_chars = 30000   # code result kept before the middle is cut
-bash_foreground_secs = 15   # foreground bash before it moves to the background
-bash_kill_default_mins = 30 # background shell auto-kill, default
-bash_kill_max_mins = 120    # background shell auto-kill, most the model may ask for
-max_turns = 100             # model requests per task; then ends "partial", resumable
-cache_keepalive = true      # ping before the prompt cache expires while idle
-keepalive_max = 10          # pings per idle stretch
-max_agents = 20             # subagents running at once
-max_agent_depth = 3         # nesting; 1 = children cannot start children
-claude_kill_mins = 0        # cap on one Claude Code child turn; 0 = no limit
-model_timeout_secs = 120    # no byte for this long fails a model/MCP/catalog call
+code_run_secs = 300           # wall clock of one code run
+code_memory_mb = 512          # memory one code run may allocate
+code_output_chars = 30000     # code result kept before the middle is cut
+bash_foreground_secs = 15     # foreground bash before it moves to the background
+bash_kill_default_mins = 30   # background shell auto-kill, default
+bash_kill_max_mins = 120      # background shell auto-kill, most the model may ask for
+max_turns = 100               # model requests per task; then ends "partial", resumable
+cache_keepalive = true        # ping before the prompt cache expires while idle
+keepalive_max = 10            # pings per idle stretch
+max_agents = 20               # subagents running at once
+max_agent_depth = 3           # nesting; 1 = children cannot start children
+claude_kill_mins = 0          # cap on one Claude Code child turn; 0 = no limit
+model_timeout_secs = 120      # no byte for this long fails a model/MCP/catalog call
 
 [guardrails]
 enabled = true
