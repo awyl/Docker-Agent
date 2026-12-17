@@ -43,17 +43,17 @@ thinking = "high"
 # execute_threshold = 300000   # or "40%"; overrides the tiers for this model
 
 [features]
-guardrails = true   # global only
-todo = true         # todo list tool + reminders
-subagents = true    # agent tool (yuck and Claude Code children)
-presence = true     # heartbeat to aiproxy /presence, /presence command
+guardrails = true # global only
+todo = true       # todo list tool + reminders
+subagents = true  # agent tool (yuck and Claude Code children)
+presence = true   # heartbeat to aiproxy /presence, /presence command
 
 [modes]
-check_updates = true   # global only; checks vendored mode texts against upstream
+check_updates = true # global only; checks vendored mode texts against upstream
 # <mode> = "<level>"; omitted = the mode's default level.
-caveman = "full"       # off, lite, full, ultra, wenyan-lite, wenyan, wenyan-ultra, micro
-ponytail = "full"      # off, lite, full, ultra
-adhd = "on"            # off, on
+caveman = "full"  # off, lite, full, ultra, wenyan-lite, wenyan, wenyan-ultra, micro
+ponytail = "full" # off, lite, full, ultra
+adhd = "on"       # off, on
 
 [mcp]
 # How MCP functions reach the prompt: "true" defers them all behind tool_search (only
@@ -87,8 +87,12 @@ pass_env = []
 [hooks]
 # Global only. Argv run with no shell around each REPL turn (a whole tool loop is one
 # turn); output discarded, not awaited. E.g. tell herdr the agent state:
-turn_start = ["sh", "-c", "printf '\\e]7501;state=working:app=yuck\\e\\\\' > /dev/tty"]
-turn_end   = ["sh", "-c", "printf '\\e]7501;state=idle:app=yuck\\e\\\\' > /dev/tty"]
+turn_start = [
+  "sh",
+  "-c",
+  "printf '\\e]7501;state=working:app=yuck\\e\\\\' > /dev/tty",
+]
+ready = ["sh", "-c", "printf '\\e]7501;state=idle:app=yuck\\e\\\\' > /dev/tty"]
 
 [store]
 # Session database file. Global config only: a [store] in a project file is ignored (with a
@@ -100,7 +104,7 @@ turn_end   = ["sh", "-c", "printf '\\e]7501;state=idle:app=yuck\\e\\\\' > /dev/t
 
 [context]
 # What is sent to the model is a managed view of the log: old tool output is dropped on rebuild passes.
-enabled = true              # false: send the whole log (an overflow still gets one emergency trim)
+enabled = true # false: send the whole log (an overflow still gets one emergency trim)
 # Where a rebuild pass may drop output: the first tier whose window >= the model's wins; beyond the last, the last.
 # "N%" is a share of the window, a number is tokens; the result is clamped to 20-90% of the window.
 # thresholds = [
@@ -108,11 +112,12 @@ enabled = true              # false: send the whole log (an overflow still gets 
 #   { window = 512000, at = 250000 },
 #   { window = 1000000, at = "40%" },
 # ]
-reduce = true               # §N§ tags, ctx_reduce and reduction reminders; false = none of it
-temporal_awareness = true   # add pause markers like <!-- +2h 15m --> after long gaps
-history_budget = 15         # historian rounds kept per prompt; clamped to 1-50
-memory_budget = 4000        # tokens of project memories shown in every prompt (max 50000); the rest stay findable with ctx_search
-historian_model = "opencode-go/deepseek-v4.1-flash"  # model that summarizes compartments
+reduce = true                                       # §N§ tags, ctx_reduce and reduction reminders; false = none of it
+temporal_awareness = true                           # add pause markers like <!-- +2h 15m --> after long gaps
+history_budget = 15                                 # historian rounds kept per prompt; clamped to 1-50
+memory_budget = 4000                                # tokens of project memories shown in every prompt (max 50000); the rest stay findable with ctx_search
+historian_model = "opencode-go/deepseek-v4.1-flash" # model that summarizes compartments
+dreamer_model = "opencode-go/deepseek-v4.1-flash"   # model that verifies and curates memories; "" = off
 
 [subagents.claude]
 # --permission-mode for Claude Code children. Unset = your Claude Code settings.
@@ -120,19 +125,19 @@ historian_model = "opencode-go/deepseek-v4.1-flash"  # model that summarizes com
 # permission_mode = "plan"
 
 [limits]
-code_run_secs = 300           # wall clock of one code run
-code_memory_mb = 512          # memory one code run may allocate
-code_output_chars = 30000     # code result kept before the middle is cut
-bash_foreground_secs = 15     # foreground bash before it moves to the background
-bash_kill_default_mins = 30   # background shell auto-kill, default
-bash_kill_max_mins = 120      # background shell auto-kill, most the model may ask for
-max_turns = 100               # model requests per task; then ends "partial", resumable
-cache_keepalive = true        # ping before the prompt cache expires while idle
-keepalive_max = 10            # pings per idle stretch
-max_agents = 20               # subagents running at once
-max_agent_depth = 3           # nesting; 1 = children cannot start children
-claude_kill_mins = 0          # cap on one Claude Code child turn; 0 = no limit
-model_timeout_secs = 120      # no byte for this long fails a model/MCP/catalog call
+code_run_secs = 300         # wall clock of one code run
+code_memory_mb = 512        # memory one code run may allocate
+code_output_chars = 30000   # code result kept before the middle is cut
+bash_foreground_secs = 15   # foreground bash before it moves to the background
+bash_kill_default_mins = 30 # background shell auto-kill, default
+bash_kill_max_mins = 120    # background shell auto-kill, most the model may ask for
+max_turns = 100             # model requests per task; then ends "partial", resumable
+cache_keepalive = true      # ping before the prompt cache expires while idle
+keepalive_max = 10          # pings per idle stretch
+max_agents = 20             # subagents running at once
+max_agent_depth = 3         # nesting; 1 = children cannot start children
+claude_kill_mins = 0        # cap on one Claude Code child turn; 0 = no limit
+model_timeout_secs = 120    # no byte for this long fails a model/MCP/catalog call
 
 [guardrails]
 enabled = true
